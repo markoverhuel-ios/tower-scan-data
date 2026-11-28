@@ -5,6 +5,12 @@ on:
     # The FCC refreshes its "complete" ULS/ASR files weekly (Sunday night).
     - cron: "0 10 * * 2"   # Tuesdays 10:00 UTC
   workflow_dispatch:
+    inputs:
+      only:
+        description: "What to build (the weekly schedule always builds everything)"
+        type: choice
+        options: [all, ham]
+        default: all
 
 permissions:
   contents: write
@@ -15,6 +21,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only != 'ham' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -162,4 +169,79 @@ jobs:
               gh release delete "$tag" --yes --cleanup-tag && break
               sleep $((attempt * 20))
             done
+          done
+
+  ham:
+    # HAMDashboard (iOS): amateur license data from l_amat.zip, published to R2 only.
+    # Its own job, so a failure here never touches the tower tiles or the FRN Dashboard files.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Unit tests
+        run: python -m unittest test_ham_data
+
+      - name: Build amateur data
+        run: |
+          echo "TAG=ham-$(date -u +%Y-%m-%d-%H%M)" >> "$GITHUB_ENV"
+          python ham_data.py --raw raw --out out_ham --version "$(date -u +%Y-%m-%d)"
+          # Sanity: refuse to publish a build that looks truncated.
+          python - <<'PY'
+          import gzip, json, os
+          s = json.loads(gzip.decompress(open("out_ham/stats.json", "rb").read()))
+          assert sum(s["us"][:5]) > 600_000, s["us"]
+          assert len(os.listdir("out_ham/calls")) == 512
+          print("ok", s["dataDate"], s["us"])
+          PY
+
+      - name: Publish to Cloudflare R2
+        # Files go to ham/builds/<tag>/; ham/latest/manifest.json is written last so the app
+        # never sees a partial set. Served from https://data.freshcoastrf.com/ham/.
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: tower-scan-data
+          R2_PUBLIC: https://data.freshcoastrf.com
+        run: |
+          ACCT="$(printf '%s' "$R2_ACCOUNT_ID" | tr -d '[:space:]')"
+          if ! [[ "$ACCT" =~ ^[0-9a-f]{32}$ ]]; then
+            echo "::error::R2_ACCOUNT_ID should be the 32-character hex Account ID (got ${#ACCT} characters)"; exit 1
+          fi
+          R2_ENDPOINT="https://$ACCT.r2.cloudflarestorage.com"
+          python - <<'PY'
+          import json, os
+          m = json.load(open("out_ham/manifest.json"))
+          m["baseURL"] = f"{os.environ['R2_PUBLIC']}/ham/builds/{os.environ['TAG']}/"
+          json.dump(m, open("out_ham/manifest.json", "w"), separators=(",", ":"))
+          PY
+          # Every data file is gzip bytes with a .json name: serve with Content-Encoding: gzip.
+          aws s3 cp out_ham/ "s3://$R2_BUCKET/ham/builds/$TAG/" --recursive --exclude "manifest.json" \
+            --endpoint-url "$R2_ENDPOINT" --content-type application/json --content-encoding gzip \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp out_ham/manifest.json "s3://$R2_BUCKET/ham/builds/$TAG/manifest.json" \
+            --endpoint-url "$R2_ENDPOINT" --content-type application/json
+          aws s3 cp out_ham/manifest.json "s3://$R2_BUCKET/ham/latest/manifest.json" \
+            --endpoint-url "$R2_ENDPOINT" --cache-control "public, max-age=300" --content-type application/json
+
+      - name: Prune old ham builds (keep 3)
+        continue-on-error: true
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: tower-scan-data
+        run: |
+          R2_ENDPOINT="https://$(printf '%s' "$R2_ACCOUNT_ID" | tr -d '[:space:]').r2.cloudflarestorage.com"
+          aws s3 ls "s3://$R2_BUCKET/ham/builds/" --endpoint-url "$R2_ENDPOINT" |
+            awk '{print $2}' | sed 's#/$##' | sort | head -n -3 |
+          while read -r tag; do
+            aws s3 rm "s3://$R2_BUCKET/ham/builds/$tag/" --recursive --endpoint-url "$R2_ENDPOINT"
           done
