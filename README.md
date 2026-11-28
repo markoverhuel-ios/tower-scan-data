@@ -158,6 +158,29 @@ The FAA's **aeronautical studies** themselves (case status, dates, determination
 live from the FAA's OE/AAA site when you open a study. That response includes the sponsor's personal contact details, so the app reads
 only structured, non-personal fields and stores nothing.
 
+## Amateur licenses for HAMDashboard (`ham_data.py`, job `ham`)
+
+A separate job in the same workflow builds amateur license data from `l_amat.zip` and publishes it to
+R2 only, at `https://data.freshcoastrf.com/ham/latest/manifest.json` (files under `ham/builds/<tag>/`,
+3 builds kept). A failure there never affects the tower tiles. Output: call sign and FRN shards
+(512 each, `fnv1a32 % 512`, with rankings by town, state, call district and US), `stats.json`
+(class counts for the US, states, ZIPs, counties, grid squares, towns and districts; club trustee counts), vanity lists for groups A to D, and
+`held.json` (every call on an unexpired license). No names,
+street addresses or emails are published. Details are in the `ham_data.py` docstring.
+
+Amateur field positions (0-based, checked against the 2026-11-22 file):
+
+- **HD**: 1 usi, 4 call sign, 5 status, 6 service (HA/HV), 7 grant, 8 expiration, 9 cancellation.
+  ULS keeps status A through the 2-year grace period and changes it to E after.
+- **AM**: 5 operator class, 6 group, 7 region, 8 trustee call sign, 15 previous call sign, 16 previous class
+- **EN**: 14 email, 15 street, 17 state, 18 ZIP, 22 FRN, 23 applicant type (I person, B club)
+- **HS**: 1 usi, 4 date, 5 event code (LIISS, SYSGRT, VANGRT, LIREN, LIMOD, LIEXP, LICAN, ...)
+- **LA**: 2 call sign, 4 attachment description (used to spot death certificates for vanity timing)
+
+Local run: `python ham_data.py --raw raw --out out_ham` (about 8 minutes, 130 MB of shards). Also downloads two Census files for county and grid square: the 2024 ZCTA gazetteer and the 2020 ZCTA-to-county relationship file (URLs in `ham_data.py`).
+Tests: `python -m unittest test_ham_data`.
+To rebuild only the amateur data, run the workflow by hand (Actions > Build FCC data > Run workflow) with **What to build** set to `ham`. That skips the tower build; the weekly schedule always builds everything.
+
 ## Running it
 
 ```bash
