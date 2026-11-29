@@ -164,7 +164,8 @@ A separate job in the same workflow builds amateur license data from `l_amat.zip
 R2 only, at `https://data.freshcoastrf.com/ham/latest/manifest.json` (files under `ham/builds/<tag>/`,
 3 builds kept). A failure there never affects the tower tiles. Output: call sign and FRN shards
 (512 each, `fnv1a32 % 512`, with rankings by town, state, call district and US), `stats.json`
-(class counts for the US, states, ZIPs, counties, grid squares, towns and districts; club trustee counts), vanity lists for groups A to D, and
+(class counts for the US, states, ZIPs, counties, grid squares, towns and districts; club trustee counts;
+club stations by ZIP), vanity lists for groups A to D, and
 `held.json` (every call on an unexpired license). No names,
 street addresses or emails are published. Details are in the `ham_data.py` docstring.
 

@@ -1,6 +1,6 @@
 import unittest
 
-from ham_data import call_format, call_group, fnv1a32, iso, vanity_date
+from ham_data import call_format, call_group, fnv1a32, iso, vanity_date, zip_clubs
 
 
 class HamDataTests(unittest.TestCase):
@@ -32,6 +32,12 @@ class HamDataTests(unittest.TestCase):
         # Shard.swift must give the same values.
         self.assertEqual(fnv1a32(""), 0x811C9DC5)
         self.assertEqual(fnv1a32("a"), 0xE40C292C)
+
+    def test_zip_clubs(self):
+        rows = [{"c": "W8ZZ", "z": "49503", "t": "B", "tr": "K8AA"}, {"c": "K8AA", "z": "49503", "t": "I"},
+                {"c": "W8AB", "z": "49503", "t": "B"}, {"c": "W8NZ", "t": "B"}, {"c": "W8NT", "z": "49503"}]
+        # Clubs only, sorted by call; no ZIP or no applicant type means not listed.
+        self.assertEqual(zip_clubs(rows), {"49503": [["W8AB", ""], ["W8ZZ", "K8AA"]]})
 
 
 if __name__ == "__main__":

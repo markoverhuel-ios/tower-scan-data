@@ -10,7 +10,8 @@ Output (out_dir/, served from data.freshcoastrf.com/ham/builds/<tag>/):
   calls/<n>.json         gzip. { "<CALL>": record }   n = fnv1a32(call) % SHARDS
   frn/<n>.json           gzip. { "<FRN>": ["CALL", ...] }   n = fnv1a32(frn) % SHARDS
   held.json              gzip. sorted list of every call on an unexpired license
-  stats.json             gzip. national, per-state and per-ZIP counts, legacy classes, new licensees
+  stats.json             gzip. national, per-state and per-ZIP counts, legacy classes, new licensees,
+                         club stations by ZIP
   vanity/<group>.json    gzip. [[call, date free, why E/G/C, regional 1/0], ...] groups A, B, C, D
                          why: E expired, G still in grace period, C cancelled
 
@@ -177,6 +178,16 @@ def write_gz_json(path: str, obj) -> int:
     with open(path, "wb") as f:
         f.write(gzip.compress(data, 9, mtime=0))
     return os.path.getsize(path)
+
+
+def zip_clubs(rows) -> dict:
+    """{ZIP: [[club call, trustee call or ""], ...]}. Same "club" test as the ZIP counts, so the
+    app's list is as long as the number it opens from."""
+    out = collections.defaultdict(list)
+    for r in rows:
+        if r.get("z") and r.get("t") not in ("I", None, ""):
+            out[r["z"]].append([r["c"], r.get("tr", "")])
+    return {z: sorted(v) for z, v in sorted(out.items())}
 
 
 def build(raw_dir: str, out_dir: str, version: str) -> None:
@@ -438,6 +449,8 @@ def build(raw_dir: str, out_dir: str, version: str) -> None:
         "us": counts(active),
         "state": {k: counts(v) for k, v in sorted(by_state.items())},
         "zip": {k: counts(v) for k, v in sorted(by_zip.items())},
+        # Which stations the ZIP club counts are.
+        "zipClubs": zip_clubs(active),
         "town": {k: counts(v) for k, v in sorted(by_town.items())},
         "district": {k: counts(v) for k, v in sorted(by_district.items())},
         "county": {k: counts(v) for k, v in sorted(by_county.items())},
