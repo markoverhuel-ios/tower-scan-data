@@ -1,6 +1,6 @@
 import unittest
 
-from ham_data import call_format, call_group, fnv1a32, iso, vanity_date, zip_clubs
+from ham_data import call_format, call_group, fnv1a32, iso, vanity_date, vanity_row, zip_clubs
 
 
 class HamDataTests(unittest.TestCase):
@@ -38,6 +38,10 @@ class HamDataTests(unittest.TestCase):
                 {"c": "W8AB", "z": "49503", "t": "B"}, {"c": "W8NZ", "t": "B"}, {"c": "W8NT", "z": "49503"}]
         # Clubs only, sorted by call; no ZIP or no applicant type means not listed.
         self.assertEqual(zip_clubs(rows), {"49503": [["W8AB", ""], ["W8ZZ", "K8AA"]]})
+
+    def test_vanity_row(self):
+        self.assertEqual(vanity_row("W8XY", "2027-03-01", {"s": "A", "rs": "HV"}), ["W8XY", "2027-03-01", "G", 0, 1])
+        self.assertEqual(vanity_row("KL7ABC", "2027-03-01", {"s": "C", "rs": "HA"}), ["KL7ABC", "2027-03-01", "C", 1, 0])
 
 
 if __name__ == "__main__":

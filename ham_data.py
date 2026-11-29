@@ -12,7 +12,9 @@ Output (out_dir/, served from data.freshcoastrf.com/ham/builds/<tag>/):
   held.json              gzip. sorted list of every call on an unexpired license
   stats.json             gzip. national, per-state and per-ZIP counts, legacy classes, new licensees,
                          club stations by ZIP
-  vanity/<group>.json    gzip. [[call, date free, why E/G/C, regional 1/0], ...] groups A, B, C, D
+  vanity/<group>.json    gzip. [[call, date free, why E/G/C, regional 1/0, was vanity 1/0], ...]
+                         groups A, B, C, D; was vanity: the license that held it was a vanity
+                         license (radio service HV), not a sequentially issued call
                          why: E expired, G still in grace period, C cancelled
 
 Privacy: no names, street addresses, phone numbers or email addresses are published. A record only
@@ -172,6 +174,11 @@ def vanity_date(rec: dict, died: bool) -> str | None:
     return None
 
 
+def vanity_row(call: str, free: str, rec: dict) -> list:
+    why = "C" if rec["s"] in ("C", "T") else ("G" if rec["s"] == "A" else "E")  # G = in grace
+    return [call, free, why, 1 if call.startswith(REGIONAL_PREFIXES) else 0, 1 if rec.get("rs") == "HV" else 0]
+
+
 def write_gz_json(path: str, obj) -> int:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     data = json.dumps(obj, separators=(",", ":"), ensure_ascii=True).encode()
@@ -200,7 +207,7 @@ def build(raw_dir: str, out_dir: str, version: str) -> None:
     for r in dat_rows(zpath, "HD.dat"):
         if len(r) < 10 or r[6] not in ("HA", "HV"):
             continue
-        rec = {"c": r[4].strip().upper(), "u": int(r[1]), "s": r[5]}
+        rec = {"c": r[4].strip().upper(), "u": int(r[1]), "s": r[5], "rs": r[6]}
         for key, idx in (("gd", 7), ("ed", 8), ("cd", 9)):
             v = iso(r[idx])
             if v:
@@ -479,8 +486,7 @@ def build(raw_dir: str, out_dir: str, version: str) -> None:
         v = vanity_date(rec, call in died)
         if not v or not (lo <= v <= hi):
             continue
-        why = "C" if rec["s"] in ("C", "T") else ("G" if rec["s"] == "A" else "E")  # G = in grace
-        vanity[call_group(call)].append([call, v, why, 1 if call.startswith(REGIONAL_PREFIXES) else 0])
+        vanity[call_group(call)].append(vanity_row(call, v, rec))
     files = {}
     for g, rows in vanity.items():
         rows.sort(key=lambda x: (x[1], x[0]))
