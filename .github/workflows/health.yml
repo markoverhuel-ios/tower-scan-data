@@ -1,0 +1,68 @@
+# Daily health check for the public data and both websites (added 2026-12-17, SECURITY-AND-HOSTING.md).
+# A failed run makes GitHub email the repo owner, which is the alert. Warnings show in the run summary only.
+#
+# It also keeps this repo's schedules alive: GitHub switches off scheduled workflows in a public repo after 60 days with
+# no commits, which would stop the weekly data build without telling anyone. Re-enabling each workflow through the API
+# resets that clock.
+name: Health check
+
+on:
+  schedule:
+    - cron: "15 13 * * *"   # every day 13:15 UTC
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Keep scheduled workflows switched on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for wf in build.yml health.yml; do
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/$wf/enable" \
+              || echo "::warning::could not re-enable $wf"
+          done
+
+      - name: Data is fresh (8 days)
+        run: |
+          set -euo pipefail
+          fail=0
+          check() {   # name, manifest URL, JSON field holding the date
+            body="$(curl -fsS --max-time 30 "$2")" || { echo "::error::$1 manifest unreachable: $2"; fail=1; return; }
+            when="$(printf '%s' "$body" | python3 -c "import json,sys; print(json.load(sys.stdin)['$3'][:10])")"
+            age=$(( ( $(date -u +%s) - $(date -u -d "$when" +%s) ) / 86400 ))
+            echo "$1: $when ($age days old)"
+            if [ "$age" -gt 8 ]; then echo "::error::$1 data is $age days old (last $when); check the Build FCC data workflow"; fail=1; fi
+          }
+          check "FCC data" https://data.freshcoastrf.com/latest/manifest.json generated
+          check "Ham data" https://data.freshcoastrf.com/ham/latest/manifest.json version
+          exit $fail
+
+      - name: Sites are up
+        run: |
+          set -uo pipefail
+          fail=0
+          for url in https://freshcoastrf.com/ https://apps.freshcoastrf.com/ https://apps.freshcoastrf.com/tower-roster/privacy; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -L "$url")"
+            echo "$url -> $code"
+            [ "$code" = "200" ] || { echo "::error::$url returned $code"; fail=1; }
+          done
+          exit $fail
+
+      - name: Security headers and hidden files (warnings)
+        run: |
+          set -uo pipefail
+          for url in https://freshcoastrf.com/ https://apps.freshcoastrf.com/; do
+            curl -sI --max-time 30 "$url" | grep -qi '^content-security-policy:' \
+              || echo "::warning::$url sends no Content-Security-Policy header"
+          done
+          for path in README.md check.sh wrangler.jsonc tools/frame_screenshots.py; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "https://apps.freshcoastrf.com/$path")"
+            [ "$code" = "404" ] || echo "::warning::apps.freshcoastrf.com/$path is served ($code); add it to .assetsignore"
+          done
